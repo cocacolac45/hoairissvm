@@ -99,7 +99,7 @@ for name, (estimator, param_grid) in models.items():
         param_grid,
         cv=5,
         scoring="accuracy",
-        n_jobs=-1,
+        n_jobs=1,
     )
     grid.fit(X_train_scaled, y_train)
 
