@@ -121,7 +121,11 @@ def health():
 
         database_status = "connected"
 
-    except Exception:
+    except Exception as e:
+        print(
+            f"[DATABASE ERROR] {type(e).__name__}",
+            flush=True
+        )
         database_status = "disconnected"
 
     finally:
