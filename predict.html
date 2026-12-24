@@ -1945,6 +1945,14 @@
             <div class="auth-area">
 
             <!-- HIỂN THỊ KHI CHƯA ĐĂNG NHẬP -->
+            <span id="guest-label"
+                style="
+                    color: #EFEBE9;
+                    font-size: 0.8rem;
+                    font-weight: 700;
+                ">
+                Khách
+            </span>
             <button
                 id="btn-register"
                 class="auth-btn"
@@ -2563,7 +2571,7 @@
                             class="btn-submit"
                             onclick="predict()"
                             disabled>
-                            Đăng nhập để dự đoán
+                            Dự đoán ngay
                         </button>
 
                     </div>
@@ -2693,7 +2701,10 @@
                                     opacity: 0.7;
                                 ">
 
-                                Chưa có lịch sử dự đoán nào.
+                                ${token && currentUser
+                                    ? "Chưa có lịch sử dự đoán nào."
+                                    : "Bạn đang ở chế độ khách. Vui lòng đăng nhập để lưu và xem lịch sử dự đoán."
+                                }
 
                             </td>
 
@@ -2800,6 +2811,20 @@
                     type="submit"
                 >
                     Đăng nhập
+                </button>
+
+                <button
+                    type="button"
+                    class="auth-submit"
+                    onclick="continueAsGuest()"
+                    style="
+                        background: transparent;
+                        color: #8B6C5C;
+                        border: 1.5px solid #8B6C5C;
+                        box-shadow: none;
+                        margin-top: 12px;
+                    ">
+                    Tiếp tục với tư cách khách
                 </button>
 
                 <div class="auth-switch">
@@ -3888,89 +3913,84 @@ function resetPredictionForm() {
 }
 
     // ======== UPDATE AUTH UI ============
-    function updateAuthUI() {
+    function continueAsGuest() {
+    closeAuthModal();
 
+    showAuthToast(
+        "Bạn đang ở chế độ khách. Kết quả sẽ không được lưu lịch sử.",
+        "success"
+    );
+}
+
+    function updateAuthUI() {
+    
+        const loggedIn = Boolean(token && currentUser);
+    
         const userInfo =
             document.getElementById("user-info");
-
+    
         const loginButton =
             document.getElementById("btn-login");
-
+    
         const registerButton =
             document.getElementById("btn-register");
-
+    
         const userDropdown =
             document.getElementById("user-dropdown");
-
+    
         const predictButton =
             document.getElementById("btn-predict");
-
-        // === ĐÃ ĐĂNG NHẬP ===
-        if (token && currentUser) {
-
+    
+        const guestLabel =
+            document.getElementById("guest-label");
+    
+        const clearButton =
+            document.querySelector(".btn-clear");
+    
+        // Người dùng đã đăng nhập
+        if (loggedIn) {
+    
             userInfo.innerText =
                 "Xin chào, " + currentUser.username;
-
-
-            // ẨN ĐĂNG NHẬP / ĐĂNG KÝ
-            loginButton.style.display =
-                "none";
-
-            registerButton.style.display =
-                "none";
-
-
-            // HIỆN USER DROPDOWN
-            userDropdown.style.display =
-                "flex";
-
-
-            // CHO PHÉP DỰ ĐOÁN
-            if (predictButton) {
-
-                predictButton.disabled =
-                    false;
-
-                predictButton.innerText =
-                    "Dự đoán ngay";
+    
+            loginButton.style.display = "none";
+            registerButton.style.display = "none";
+            userDropdown.style.display = "flex";
+            guestLabel.style.display = "none";
+    
+            if (clearButton) {
+                clearButton.disabled = false;
             }
-
-
-            setFormDisabled(false);
+    
         }
-
-
-        // ========= CHƯA ĐĂNG NHẬP ===========
-
+    
+        // Người dùng ở chế độ khách
         else {
-
-            loginButton.style.display =
-                "block";
-
-            registerButton.style.display =
-                "block";
-
-
-            // ẨN USER DROPDOWN
-            userDropdown.style.display =
-                "none";
-
-
-            // KHÓA DỰ ĐOÁN
-            if (predictButton) {
-
-                predictButton.disabled =
-                    true;
-
-                predictButton.innerText =
-                    "Đăng nhập để dự đoán";
+    
+            userInfo.innerText = "";
+    
+            loginButton.style.display = "block";
+            registerButton.style.display = "block";
+            userDropdown.style.display = "none";
+            guestLabel.style.display = "inline";
+    
+            historyData = [];
+            updateHistoryTable();
+    
+            if (clearButton) {
+                clearButton.disabled = true;
             }
-
-
-            setFormDisabled(true);
+        }
+    
+        // Cả khách và tài khoản đều được dự đoán
+        setFormDisabled(false);
+    
+        if (predictButton) {
+            predictButton.disabled = false;
+            predictButton.innerText = "Dự đoán ngay";
         }
     }
-
+    
     // ========= USER DROPDOWN ================
 
     function toggleUserDropdown() {
@@ -4578,34 +4598,22 @@ function resetPredictionForm() {
 
     async function predict() {
 
-        // Kiểm tra đăng nhập trước
-        if (!token) {
-
-            alert(
-                "Bạn cần đăng nhập trước khi dự đoán."
-            );
-
-            return;
-
+        // Khách không cần đăng nhập
+        // Nếu có token thì kiểm tra phiên đăng nhập
+        
+        if (token) {
+        
+            const loggedIn = await checkLogin();
+        
+            if (!loggedIn && token) {
+        
+                alert(
+                    "Không thể xác thực phiên đăng nhập. Vui lòng thử lại."
+                );
+        
+                return;
+            }
         }
-
-
-        // Kiểm tra session thực tế
-        const loggedIn =
-            await checkLogin();
-
-
-        if (!loggedIn) {
-
-            alert(
-                "Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại."
-            );
-
-            return;
-
-        }
-
-
         const rawSepalLength =
             document.getElementById(
                 "sepal_length"
