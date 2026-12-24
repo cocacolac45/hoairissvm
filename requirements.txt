@@ -1,7 +1,6 @@
 fastapi
 uvicorn[standard]
-scikit-learn
-joblib
+scikit-learn==1.9.1joblib
 pydantic
 bcrypt
 psycopg2-binary
