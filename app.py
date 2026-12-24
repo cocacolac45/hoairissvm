@@ -46,6 +46,7 @@ app = FastAPI(
 )
 
 security = HTTPBearer()
+optional_security = HTTPBearer(auto_error=False)
 
 # STATIC PHOTO
 app.mount(
@@ -503,21 +504,27 @@ def delete_account(
 @app.post("/predict")
 def predict(
     data: IrisInput,
-    credentials: HTTPAuthorizationCredentials = Depends(security)
+    credentials: HTTPAuthorizationCredentials | None = Depends(optional_security)
 ):
+    # Xác định người dùng hoặc khách
+    user = (
+        get_current_user(credentials)
+        if credentials is not None
+        else None
+    )
 
-    user = get_current_user(credentials)
-    user_id = user["user_id"]
+    user_id = user["user_id"] if user else None
 
-    # ========== KIỂM TRA MODEL ===========
+    # Kiểm tra mô hình
     if data.model_name not in models:
         raise HTTPException(
             status_code=400,
             detail="Mô hình không hợp lệ"
         )
+
     selected_model = models[data.model_name]
 
-    # ============= TẠO DỮ LIỆU ĐẦU VÀO ===============
+    # Tạo dữ liệu đầu vào
     features = [[
         data.sepal_length,
         data.sepal_width,
@@ -525,84 +532,91 @@ def predict(
         data.petal_width,
     ]]
 
-    # ============= SCALE DỮ LIỆU ============
+    # Chuẩn hóa dữ liệu
     features_scaled = scaler.transform(features)
 
-    # =========== ĐO THỜI GIAN CHẠY MODEL ===========
+    # Đo thời gian dự đoán
     start_time = time.perf_counter()
 
-    # ========== DỰ ĐOÁN ==========
-    prediction = int(selected_model.predict(features_scaled)[0])
+    prediction = int(
+        selected_model.predict(features_scaled)[0]
+    )
+
     end_time = time.perf_counter()
-    execution_time = (end_time - start_time)
+    execution_time = end_time - start_time
 
-    # =========== ĐỔI CLASS ID → TÊN LOÀI ============
-    predicted_class = (encoder.inverse_transform([prediction])[0])
+    # Chuyển class ID thành tên hoa
+    predicted_class = encoder.inverse_transform(
+        [prediction]
+    )[0]
 
-    # ============ TÍNH ĐỘ TIN CẬY =============
+    # Tính độ tin cậy
     confidence = None
 
-    if hasattr(
-        selected_model,
-        "predict_proba"
-    ):
-        probabilities = (selected_model.predict_proba(features_scaled))
+    if hasattr(selected_model, "predict_proba"):
+        probabilities = selected_model.predict_proba(
+            features_scaled
+        )
         confidence = float(probabilities.max())
 
-    # ========= LƯU VÀO DATABASE ===========
-    conn = get_db_connection()
-    cursor = conn.cursor()
+    # Chỉ lưu lịch sử khi đã đăng nhập
+    if user is not None:
 
-    try:
-        cursor.execute(
-            """
-            INSERT INTO prediction_history (
-                user_id,
-                model_name,
-                sepal_length,
-                sepal_width,
-                petal_length,
-                petal_width,
-                prediction,
-                confidence,
-                execution_time
+        conn = get_db_connection()
+        cursor = conn.cursor()
+
+        try:
+            cursor.execute(
+                """
+                INSERT INTO prediction_history (
+                    user_id,
+                    model_name,
+                    sepal_length,
+                    sepal_width,
+                    petal_length,
+                    petal_width,
+                    prediction,
+                    confidence,
+                    execution_time
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    user_id,
+                    data.model_name,
+                    data.sepal_length,
+                    data.sepal_width,
+                    data.petal_length,
+                    data.petal_width,
+                    predicted_class,
+                    confidence,
+                    execution_time
+                )
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-            (
-                user_id,
-                data.model_name,
-                data.sepal_length,
-                data.sepal_width,
-                data.petal_length,
-                data.petal_width,
-                predicted_class,
-                confidence,
-                execution_time
+
+            conn.commit()
+
+        except Exception as e:
+            conn.rollback()
+
+            raise HTTPException(
+                status_code=500,
+                detail=f"Không thể lưu lịch sử: {str(e)}"
             )
-        )
-        conn.commit()
 
-    except Exception as e:
-        conn.rollback()
-        raise HTTPException(
-            status_code=500,
-            detail=f"Dự đoán thành công nhưng không thể lưu lịch sử: {str(e)}"
-        )
+        finally:
+            cursor.close()
+            conn.close()
 
-    finally:
-        cursor.close()
-        conn.close()
-
-
-    # ======== TRẢ KẾT QUẢ ========
+    # Trả kết quả cho cả khách và tài khoản
     return {
         "class_id": prediction,
         "prediction": predicted_class,
         "model_name": data.model_name,
         "execution_time": execution_time,
         "confidence": confidence,
-        "user_id": user_id
+        "user_id": user_id,
+        "guest": user is None
     }
 
 # ========= GET HISTORY ============
