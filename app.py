@@ -40,9 +40,9 @@ models = {
 
 # FASTAPI
 app = FastAPI(
-    title="Iris Classification API",
-    description="Iris Classification with SQL Server",
-    version="2.0.0",
+    title="DA1 - Iris Classification API",
+    description="Modular Machine Learning API with PostgreSQL",
+    version="2.1.0",
 )
 
 security = HTTPBearer()
@@ -109,24 +109,39 @@ def home():
 # HEALTH CHECK
 @app.get("/health")
 def health():
-    # Kiểm tra luôn database
+    database_status = "disconnected"
+    conn = None
+
     try:
         conn = get_db_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT 1"
-        )
-        cursor.fetchone()
-        cursor.close()
-        conn.close()
-        database_status = "connected"
-    except Exception as e:
-        database_status = f"error: {str(e)}"
-    return {
-        "status": "healthy",
-        "database": database_status
-    }
 
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
+
+        database_status = "connected"
+
+    except Exception:
+        database_status = "disconnected"
+
+    finally:
+        if conn is not None:
+            conn.close()
+
+    return {
+        "project": "DA1",
+        "service": "Iris Classification",
+        "status": (
+            "healthy"
+            if database_status == "connected"
+            else "degraded"
+        ),
+        "version": app.version,
+        "database": database_status,
+        "models_loaded": len(models),
+        "available_models": list(models.keys())
+    }
+    
 # REGISTER
 @app.post("/register")
 def register(data: RegisterInput):
@@ -798,3 +813,43 @@ def check_password(
     finally:
         cursor.close()
         conn.close()
+
+# ===== MODEL INFORMATION API =====
+
+@app.get("/model/info")
+def model_info():
+    return {
+        "project": "DA1",
+        "name": "Iris Classification",
+        "task": "Multiclass Classification",
+        "framework": "Scikit-learn",
+        "version": app.version,
+        "total_models": len(models),
+
+        "models": [
+            {
+                "name": name,
+                "algorithm": type(model).__name__,
+                "supports_probability": hasattr(
+                    model, "predict_proba"
+                )
+            }
+            for name, model in models.items()
+        ],
+
+        "features": [
+            "sepal_length",
+            "sepal_width",
+            "petal_length",
+            "petal_width"
+        ],
+
+        "classes": [
+            str(label)
+            for label in encoder.classes_
+        ],
+
+        "preprocessing": type(scaler).__name__,
+        "training_script": "train.py",
+        "deployment": "Render"
+    }
